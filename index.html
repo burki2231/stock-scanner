@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1419">
+<title>Borsa Tarayıcı</title>
+<style>
+  :root { --bg:#0f1419; --card:#1a222c; --fg:#e6ebf0; --muted:#8a97a5; --green:#26a69a; --red:#ef5350; --amber:#ffb74d; --line:#26303b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+         padding:env(safe-area-inset-top,0) 16px 40px; max-width:520px; margin-inline:auto; }
+  h1 { font-size:1.3rem; margin:22px 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 14px; font-size:.9rem; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; }
+  .tab { flex:1; padding:11px; border-radius:10px; border:0; background:var(--card); color:var(--muted); font-size:.95rem; font-weight:600; cursor:pointer; }
+  .tab.on { background:#2b3846; color:var(--fg); }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:1rem; margin:0 0 10px; }
+  button.big { width:100%; border:0; border-radius:12px; padding:18px; font-size:1.1rem; font-weight:600; color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; }
+  #go { background:var(--green); }
+  #test { background:#34404d; margin-top:10px; font-size:.95rem; padding:12px; }
+  #msg { margin-top:12px; min-height:1.4em; font-size:.95rem; }
+  .ok { color:var(--green); } .err { color:var(--red); } .warn { color:var(--amber); } .mut { color:var(--muted); }
+  textarea, input[type=number] { width:100%; border-radius:10px; border:1px solid #34404d; background:#0f1419; color:var(--fg); padding:10px; font-size:.95rem; }
+  .run { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+  .run:last-child { border-bottom:0; }
+  .link { color:var(--muted); font-size:.85rem; text-decoration:underline; cursor:pointer; }
+  .tiny { color:var(--muted); font-size:.8rem; margin-top:8px; line-height:1.4; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stat { background:#131a22; border-radius:10px; padding:10px 12px; }
+  .stat .v { font-size:1.25rem; font-weight:700; } .stat .l { font-size:.75rem; color:var(--muted); margin-top:2px; }
+  table { width:100%; border-collapse:collapse; font-size:.85rem; }
+  th { text-align:left; color:var(--muted); font-weight:500; padding:4px 0; } td { padding:6px 0; border-top:1px solid var(--line); }
+  td.r, th.r { text-align:right; }
+  .trade { padding:10px 0; border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:10px; }
+  .trade:first-child { border-top:0; }
+  .trade .t { font-weight:700; } .trade .d { font-size:.78rem; color:var(--muted); margin-top:2px; line-height:1.35; }
+  .trade .res { text-align:right; white-space:nowrap; font-weight:700; }
+  .prog { height:8px; background:#131a22; border-radius:6px; overflow:hidden; margin-top:8px; }
+  .prog > div { height:100%; background:var(--green); }
+  svg { width:100%; height:auto; display:block; }
+</style>
+</head>
+<body>
+  <h1>📈 Borsa Tarayıcı</h1>
+  <p class="sub">Day trade taraması ve kağıt portföy.</p>
+
+  <div class="card" id="setup" hidden>
+    <b>İlk kurulum</b>
+    <p class="tiny">GitHub anahtarını (token) bir kez yapıştır. Sadece bu telefonda saklanır.</p>
+    <textarea id="tok" rows="3" placeholder="github_pat_..."></textarea>
+    <button class="big" id="save" style="background:#34404d;margin-top:10px;padding:12px;font-size:.95rem">Kaydet</button>
+  </div>
+
+  <div id="app" hidden>
+    <div class="tabs">
+      <button class="tab on" id="tab-scan">Tara</button>
+      <button class="tab" id="tab-pf">Portföy</button>
+    </div>
+
+    <div id="view-scan">
+      <div class="card">
+        <button class="big" id="go">▶ Taramayı Başlat (canlı)</button>
+        <button class="big" id="test">Deneme (son işlem günü)</button>
+        <div id="msg"></div>
+        <p class="tiny">Piyasa günlerinde Almanya saatiyle ~15:40 sonrası başlat. Tarama 21:30&rsquo;a kadar kendi çalışır.</p>
+      </div>
+      <div class="card">
+        <h2>Son çalışmalar</h2>
+        <div id="runs"></div>
+      </div>
+    </div>
+
+    <div id="view-pf" hidden>
+      <div class="card" id="pf-head">
+        <h2>Veri toplama</h2>
+        <div id="pf-days" class="mut">Yükleniyor...</div>
+        <div class="prog"><div id="pf-bar" style="width:0%"></div></div>
+        <div style="margin-top:12px">
+          <label class="tiny" for="risk">Her işlemde riske edilen tutar ($): kâr/zarar buna göre hesaplanır</label>
+          <input type="number" id="risk" min="1" step="10" value="100">
+        </div>
+      </div>
+      <div id="pf-body"></div>
+    </div>
+  </div>
+
+  <p style="text-align:center"><span class="link" id="reset">Anahtarı sil</span></p>
+
+<script>
+const OWNER = "burki2231", REPO = "stock-scanner", WORKFLOW = "daytrade.yml", REF = "main", DATA_FILE = "daytrade_state.json";
+const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+const $ = id => document.getElementById(id);
+const SETUP_LABELS = { orb:"Açılış aralığı kırılımı", gap_and_go:"Gap ve devam", vwap_reclaim:"VWAP üstüne dönüş",
+                       vwap_pullback:"VWAP tepkisi", trend:"Güçlü trend" };
+const STATUS_LABELS = { stop:"stop", t1:"hedef 1", close:"gün sonu", open:"açık", nodata:"veri yok" };
+
+// <stats>
+function computeStats(trades) {
+  const closed = trades.filter(t => ["stop","t1","close"].includes(t.status) && typeof t.result_r === "number")
+                       .sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const open = trades.filter(t => t.status === "open");
+  const n = closed.length;
+  const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+  const wins = closed.filter(t => t.result_r > 0).length;
+  const sumR = sum(closed, t => t.result_r);
+  const sumR2 = sum(closed, t => typeof t.result_r_t2 === "number" ? t.result_r_t2 : t.result_r);
+  let acc = 0; const curve = closed.map(t => (acc += t.result_r));
+  const bySetup = {};
+  for (const t of closed) for (const s of (t.setups || [])) {
+    const o = bySetup[s] || (bySetup[s] = { n:0, wins:0, sumR:0 });
+    o.n++; o.sumR += t.result_r; if (t.result_r > 0) o.wins++;
+  }
+  return {
+    closed, open, n, wins, winRate: n ? wins / n * 100 : 0, sumR, avgR: n ? sumR / n : 0, sumR2,
+    stops: closed.filter(t => t.status === "stop").length,
+    t1s: closed.filter(t => t.status === "t1").length,
+    t2reached: closed.filter(t => t.t2_reached).length,
+    best: n ? Math.max(...closed.map(t => t.result_r)) : 0,
+    worst: n ? Math.min(...closed.map(t => t.result_r)) : 0,
+    curve, bySetup,
+  };
+}
+function dayCount(trades, today) {
+  if (!trades.length) return 0;
+  const first = trades.map(t => t.date).sort()[0];
+  const ms = Date.parse(today) - Date.parse(first);
+  return Math.floor(ms / 86400000) + 1;
+}
+// </stats>
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v); }
+  for (const k of kids.flat()) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+function getToken(){ try { return localStorage.getItem("gh_token") || ""; } catch(e){ return ""; } }
+function setToken(t){ try { t ? localStorage.setItem("gh_token", t) : localStorage.removeItem("gh_token"); } catch(e){} }
+function getRisk(){ try { return Number(localStorage.getItem("risk_usd")) || 100; } catch(e){ return 100; } }
+function setRisk(v){ try { localStorage.setItem("risk_usd", String(v)); } catch(e){} }
+function headers(extra){
+  return Object.assign({ "Accept":"application/vnd.github+json", "Authorization":"Bearer "+getToken(),
+                         "X-GitHub-Api-Version":"2022-11-28" }, extra || {});
+}
+function say(text, cls){ const m=$("msg"); m.textContent=text; m.className=cls||""; }
+const fmtR = r => (r > 0 ? "+" : "") + r.toFixed(2) + "R";
+const fmtUsd = v => (v < 0 ? "-" : "+") + "$" + Math.abs(v).toFixed(0);
+const cls = v => v > 0 ? "ok" : v < 0 ? "err" : "mut";
+
+/* ---------- Tara sekmesi ---------- */
+async function dispatch(live){
+  $("go").disabled = $("test").disabled = true;
+  say("Gönderiliyor...");
+  try {
+    const r = await fetch(`${API}/actions/workflows/${WORKFLOW}/dispatches`, { method:"POST",
+      headers: headers({ "Content-Type":"application/json" }),
+      body: JSON.stringify({ ref: REF, inputs: { live: live ? "true" : "false" } }) });
+    if (r.status === 204) { say(live ? "Başlatıldı ✓ Birkaç saniye sonra aşağıda görünür." : "Deneme başlatıldı ✓", "ok"); setTimeout(loadRuns, 4000); }
+    else if (r.status === 401) say("Anahtar geçersiz ya da süresi dolmuş. Anahtarı silip yenisini gir.", "err");
+    else if (r.status === 403 || r.status === 404) say("Yetki yok. Anahtarın bu repoda Actions: Read and write iznine sahip olmalı.", "err");
+    else say("Hata: " + r.status, "err");
+  } catch(e){ say("İnternet bağlantısı yok ya da istek engellendi.", "err"); }
+  $("go").disabled = $("test").disabled = false;
+}
+function stateOf(run){
+  if (run.status !== "completed") return ["çalışıyor", "warn"];
+  if (run.conclusion === "success") return ["bitti ✓", "ok"];
+  if (run.conclusion === "cancelled") return ["iptal", "warn"];
+  return ["hata ✗", "err"];
+}
+async function loadRuns(){
+  const box = $("runs");
+  try {
+    const r = await fetch(`${API}/actions/workflows/${WORKFLOW}/runs?per_page=5`, { headers: headers() });
+    if (!r.ok) { box.textContent = "Liste alınamadı (" + r.status + ")"; return; }
+    const data = await r.json();
+    box.replaceChildren();
+    if (!data.workflow_runs.length) { box.textContent = "Henüz çalışma yok."; return; }
+    for (const run of data.workflow_runs) {
+      const [label, c] = stateOf(run);
+      const when = new Date(run.created_at).toLocaleString("tr-TR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
+      box.append(h("div", { class:"run" }, h("span", {}, when + " · " + (run.event === "workflow_dispatch" ? "elle" : "zamanlı")), h("span", { class:c }, label)));
+    }
+  } catch(e){ box.textContent = "Liste alınamadı."; }
+}
+
+/* ---------- Portföy sekmesi ---------- */
+let PF_DATA = null;
+async function loadPortfolio(){
+  const body = $("pf-body");
+  try {
+    const r = await fetch(`${API}/contents/${DATA_FILE}?ref=${REF}&_=${Date.now()}`, { headers: headers({ "Accept":"application/vnd.github.raw+json" }) });
+    if (r.status === 404) { PF_DATA = []; }
+    else if (!r.ok) { body.replaceChildren(h("div", { class:"card err" }, "Veri alınamadı (" + r.status + ")")); return; }
+    else { const j = JSON.parse(await r.text()); PF_DATA = Array.isArray(j.trades) ? j.trades : []; }
+  } catch(e){ body.replaceChildren(h("div", { class:"card err" }, "Veri alınamadı. İnternet bağlantını kontrol et.")); return; }
+  renderPortfolio();
+}
+function equitySvg(curve) {
+  const W = 300, H = 90, pad = 6;
+  const lo = Math.min(0, ...curve), hi = Math.max(0, ...curve), span = (hi - lo) || 1;
+  const y = v => pad + (hi - v) / span * (H - 2 * pad);
+  const x = i => curve.length === 1 ? W / 2 : pad + i / (curve.length - 1) * (W - 2 * pad);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const zero = document.createElementNS(ns, "line");
+  for (const [k, v] of [["x1", 0], ["x2", W], ["y1", y(0)], ["y2", y(0)], ["stroke", "#34404d"], ["stroke-dasharray", "3 3"]]) zero.setAttribute(k, v);
+  svg.append(zero);
+  const last = curve[curve.length - 1], col = last >= 0 ? "#26a69a" : "#ef5350";
+  if (curve.length > 1) {
+    const pl = document.createElementNS(ns, "polyline");
+    pl.setAttribute("points", curve.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "));
+    pl.setAttribute("fill", "none"); pl.setAttribute("stroke", col); pl.setAttribute("stroke-width", "2");
+    svg.append(pl);
+  }
+  const dot = document.createElementNS(ns, "circle");
+  for (const [k, v] of [["cx", x(curve.length - 1)], ["cy", y(last)], ["r", 3.5], ["fill", col]]) dot.setAttribute(k, v);
+  svg.append(dot);
+  return svg;
+}
+function stat(v, l, c) { return h("div", { class:"stat" }, h("div", { class:"v " + (c || "") }, v), h("div", { class:"l" }, l)); }
+
+function renderPortfolio(){
+  const trades = PF_DATA || [], risk = getRisk(), body = $("pf-body");
+  const today = new Date().toISOString().slice(0, 10);
+  const days = dayCount(trades, today);
+  $("pf-days").textContent = trades.length ? `Gün ${Math.min(days, 30)} / 30 · ${trades.length} öneri kaydedildi` : "Henüz öneri yok. İlk öneri geldiğinde burada görünür.";
+  $("pf-bar").style.width = Math.min(days / 30 * 100, 100) + "%";
+  body.replaceChildren();
+  if (!trades.length) return;
+
+  const s = computeStats(trades);
+  const usd = s.sumR * risk;
+  body.append(h("div", { class:"card" }, h("h2", {}, "Özet (kağıt üzerinde)"),
+    h("div", { class:"grid" },
+      stat(s.n + (s.open.length ? ` (+${s.open.length} açık)` : ""), "Sonuçlanan işlem"),
+      stat(s.n ? s.winRate.toFixed(0) + "%" : "-", "Kazanma oranı (" + s.wins + "/" + s.n + ")"),
+      stat(s.n ? fmtUsd(usd) : "-", `Toplam kâr/zarar ($${risk}/işlem risk)`, s.n ? cls(usd) : ""),
+      stat(s.n ? fmtR(s.avgR) : "-", "İşlem başı ortalama (R)", s.n ? cls(s.avgR) : ""),
+      stat(s.n ? `${s.t1s} / ${s.stops}` : "-", "Hedef 1 / Stop sayısı"),
+      stat(s.n ? fmtR(s.sumR2) : "-", "Hedef 2 ile çıkılsaydı toplam R", s.n ? cls(s.sumR2) : ""))));
+
+  if (s.curve.length) body.append(h("div", { class:"card" }, h("h2", {}, "Birikimli sonuç (R)"), equitySvg(s.curve)));
+
+  const setups = Object.entries(s.bySetup).sort((a, b) => b[1].n - a[1].n);
+  if (setups.length) {
+    const rows = setups.map(([k, o]) => h("tr", {}, h("td", {}, SETUP_LABELS[k] || k), h("td", { class:"r" }, o.n),
+      h("td", { class:"r" }, (o.wins / o.n * 100).toFixed(0) + "%"), h("td", { class:"r " + cls(o.sumR / o.n) }, fmtR(o.sumR / o.n))));
+    body.append(h("div", { class:"card" }, h("h2", {}, "Hangi kurulum işe yarıyor?"),
+      h("table", {}, h("tr", {}, h("th", {}, "Kurulum"), h("th", { class:"r" }, "Adet"), h("th", { class:"r" }, "Kazanma"), h("th", { class:"r" }, "Ort. R")), rows),
+      h("p", { class:"tiny" }, "Bir öneride birden fazla kurulum olabilir, her biri ayrı sayılır. Az veriyle kesin sonuç çıkarma.")));
+  }
+
+  const list = [...trades].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).map(t => {
+    const done = typeof t.result_r === "number" && t.status !== "open";
+    const res = done ? h("div", { class:"res " + cls(t.result_r) }, fmtR(t.result_r), h("div", { class:"d", style:"font-weight:400" }, STATUS_LABELS[t.status] + " · " + fmtUsd(t.result_r * risk)))
+                     : h("div", { class:"res warn" }, t.status === "nodata" ? "veri yok" : "açık");
+    const d = t.date.slice(8) + "." + t.date.slice(5, 7) + " " + t.time + " NY · giriş $" + t.entry.toFixed(2);
+    const lv = "stop $" + t.stop.toFixed(2) + " · hedef1 $" + t.t1.toFixed(2) + " · hedef2 $" + t.t2.toFixed(2);
+    return h("div", { class:"trade" }, h("div", {}, h("div", { class:"t" }, t.ticker + " · puan " + t.score),
+      h("div", { class:"d" }, d), h("div", { class:"d" }, lv)), res);
+  });
+  body.append(h("div", { class:"card" }, h("h2", {}, "Tüm öneriler"), list,
+    h("p", { class:"tiny" }, "Sonuçlar bir sonraki işlem günü hesaplanır. Simülasyon: bildirim anındaki fiyattan giriş; stop ya da Hedef 1'e değerse çıkış, değmezse gün sonu kapanışı. Aynı mumda ikisi de görünürse stop sayılır. Komisyon, spread ve kayma yok, gerçekte sonuç biraz daha kötü olur.")));
+}
+
+/* ---------- genel ---------- */
+function showTab(name){
+  $("view-scan").hidden = name !== "scan"; $("view-pf").hidden = name !== "pf";
+  $("tab-scan").classList.toggle("on", name === "scan"); $("tab-pf").classList.toggle("on", name === "pf");
+  if (name === "pf") loadPortfolio(); else loadRuns();
+}
+function show(){
+  const has = !!getToken();
+  $("setup").hidden = has; $("app").hidden = !has;
+  if (has) { $("risk").value = getRisk(); showTab("scan"); }
+}
+$("save").onclick = () => { const t = $("tok").value.trim(); if (t) { setToken(t); show(); } };
+$("go").onclick = () => dispatch(true);
+$("test").onclick = () => dispatch(false);
+$("tab-scan").onclick = () => showTab("scan");
+$("tab-pf").onclick = () => showTab("pf");
+$("risk").onchange = () => { const v = Number($("risk").value); if (v > 0) { setRisk(v); if (PF_DATA) renderPortfolio(); } };
+$("reset").onclick = () => { if (confirm("Kayıtlı anahtar silinsin mi?")) { setToken(""); show(); } };
+show();
+setInterval(() => { if (getToken() && !document.hidden && !$("view-scan").hidden) loadRuns(); }, 30000);
+</script>
+</body>
+</html>
