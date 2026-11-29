@@ -5,6 +5,11 @@ on:
     - cron: "35 13 * * 1-5"
     - cron: "35 14 * * 1-5"
   workflow_dispatch:
+    inputs:
+      live:
+        description: "Canlı tara (işareti kaldırırsan son işlem gününü deneme olarak tarar)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -24,7 +29,8 @@ jobs:
           H=$((10#$(TZ=America/New_York date +%H%M)))
           D=$(TZ=America/New_York date +%u)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "manual=true" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ inputs.live }}" = "true" ]; then echo "manual=false" >> "$GITHUB_OUTPUT"; else echo "manual=true" >> "$GITHUB_OUTPUT"; fi
           elif [ "$D" -le 5 ] && [ "$H" -ge 930 ] && [ "$H" -le 1500 ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "manual=false" >> "$GITHUB_OUTPUT"
           else
